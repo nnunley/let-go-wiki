@@ -14,6 +14,7 @@ sources:
   - repo: nooga/let-go pkg/vm/namespace.go @ b82588292b, 2026-10-19
   - repo: nooga/let-go pkg/rt/lang.go (go*, scope-open, scope-cancelled?, sleep, <!, >!, scope-close!, bound-fn*) @ b82588292b, 2026-10-19
   - repo: nooga/let-go pkg/rt/async.go (alts!) @ b82588292b, 2026-10-19
+  - "repo: nooga/let-go pkg/rt/async.go (helper spawns), docs/guide/structured-concurrency.md @ 1b7a2ccd, 2026-12-14; pr: nooga/let-go#1141"
   - repo: nooga/let-go pkg/rt/exceptions.go (catch-matches?, Cancelled) @ b82588292b, 2026-10-19
   - repo: nooga/let-go pkg/rt/golower_runtime.go (EC helpers) @ b82588292b, 2026-10-19
   - repo: nooga/let-go pkg/rt/core/core.lg (binding, with-scope, *scope-drain-timeout-ms*) @ b82588292b, 2026-10-19
@@ -22,7 +23,7 @@ sources:
   - "guide: nooga/let-go docs/guide/structured-concurrency.md @ b82588292b, 2026-10-19 (last-verified 2026-09-19 in its frontmatter; its cancellation examples predate #924 and were not re-run)"
   - "commit: nooga/let-go 4b9b1588e (#924; issue #920), cancellation surfaced as the Cancelled condition"
 created: "2026-07-02"
-updated: "2026-10-19"
+updated: "2026-12-14"
 status: active
 ---
 
@@ -162,7 +163,7 @@ The `ExecContext` carries the scope; when code needs to know its current scope, 
 | `<!` / `>!` / `sleep` | select on `ec.Context()` (from the `ExecContext`) instead of root context; raise `Cancelled` on cancel |
 | `alts!` | select on `ec.Context()`; return `nil` on cancel (pkg/rt/async.go) |
 
-The pipeline CSP helpers (`pipe`, `map`, `reduce`, `split`, `pub`, `timeout`) still spawn into the root scope regardless of the caller. The user guide lists this as a known gap (docs/guide/structured-concurrency.md, "Known gaps"). Bulk root drain stays correct.
+The `async` namespace's helpers (`pipe`, `map`, `reduce`, `split`, `pub`, `mult`, `merge`, `into`, `take`, `to-chan!`, `onto-chan!`) spawn through the calling execution's scope since #1141 (121f22f9, closing #806): each worker starts with `ec.Scope().Go` in pkg/rt/async.go, so closing a scope cancels and drains a helper started inside it. Before that they spawned into the root scope whatever the caller, and the user guide listed it as a known gap. `timeout` is the exception: its channels are closed by one process-wide timer daemon that lives in the root scope (docs/guide/structured-concurrency.md at 1b7a2ccd).
 
 ## Implementation Hook Points
 

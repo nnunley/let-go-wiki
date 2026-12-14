@@ -5,9 +5,9 @@ title: "let-go"
 description: "A Clojure dialect with a bytecode compiler and stack VM, written in Go."
 tags: [clojure, go, vm, wasm]
 resource: "https://github.com/nooga/let-go"
-sources: ["repo: nooga/let-go README, 2026-07-01", "repo: nooga/let-go README.md docs/guide/clojure-compatibility.md docs/guide/usage.md docs/guide/go-interop.md docs/guide/wasi.md docs/known-divergences.md pkg/vm go.mod @ b82588292b, 2026-10-20"]
+sources: ["repo: nooga/let-go README, 2026-07-01", "repo: nooga/let-go README.md docs/guide/clojure-compatibility.md docs/guide/usage.md docs/guide/go-interop.md docs/guide/wasi.md docs/known-divergences.md pkg/vm go.mod @ b82588292b, 2026-10-20", "repo: nooga/let-go go.mod @ 1b7a2ccd, 2026-12-14"]
 created: "2026-07-01"
-updated: "2026-10-20"
+updated: "2026-12-14"
 status: stable
 ---
 
@@ -73,8 +73,8 @@ mismatches are recorded in [known divergences](https://github.com/nooga/let-go/b
 - Homebrew: `brew install nooga/tap/let-go` [2].
 - Prebuilt binaries for Linux, macOS, and Plan 9 are on the GitHub Releases page [2].
 - From source: `go install github.com/nooga/let-go@latest`. The README states
-  Go 1.26+ [2]. The `go.mod` at b82588292b declares `go 1.27` with
-  `toolchain go1.27.1` [7].
+  Go 1.26+ [2]. The `go.mod` at 1b7a2ccd declares `go 1.27` with
+  `toolchain go1.27.5` (#1165) [7].
 
 # Citations
 
@@ -90,7 +90,7 @@ mismatches are recorded in [known divergences](https://github.com/nooga/let-go/b
 
 [6] [pkg/vm/vm.go opcode definitions at b82588292b](https://github.com/nooga/let-go/blob/b82588292b58ac70908895cc6d9b05e68401e261/pkg/vm/vm.go)
 
-[7] [go.mod at b82588292b](https://github.com/nooga/let-go/blob/b82588292b58ac70908895cc6d9b05e68401e261/go.mod)
+[7] [go.mod at 1b7a2ccd](https://github.com/nooga/let-go/blob/1b7a2ccd80a9f30001044d6bfdc94720f4a7ea1e/go.mod)
 
 [8] [docs/known-divergences.md at b82588292b](https://github.com/nooga/let-go/blob/b82588292b58ac70908895cc6d9b05e68401e261/docs/known-divergences.md)
 

@@ -564,3 +564,12 @@ xsofy's external-WASM deployment links back to the page.
 and v1.13.0 reject each other's bundles; checked both ways with lg -c and
 lg -z -c. The CapTypedConstants bullet no longer says bit-clear bundles load
 on older runtimes. Added the migration registry (#407), which has one entry.
+
+## [2026-12-14] update | stale facts: generated.sums, async helper scope, toolchain at 1b7a2ccd
+generated-artifacts, perf-ratchet and the regenerating-generated-artifacts
+source page still described pkg/rt/generated.sums and the merge.sums driver;
+nooga/let-go#1162 retired both and #1168 deleted the file, so freshness reads
+generated.manifest alone. concurrency-model said the async helpers spawn into
+the root scope; since #1141 they spawn through the caller's scope, with
+timeout's timer daemon the one exception. entities/let-go cites go.mod at
+1b7a2ccd, toolchain go1.27.5 (#1165).
