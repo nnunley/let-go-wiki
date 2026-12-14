@@ -15,8 +15,11 @@ sources:
   - "repo: nooga/let-go scripts/generate.lg (stale? guard and `--target=both` lgbgen call) and Makefile `generate` target (runs generate.lg) @ b82588292b, 2026-10-19"
   - "lg -e transcripts on lg 1.12.3-0.20260904132133 (0911118), 2026-09-05"
   - "run: lg dev (b825882) at nooga/let-go b82588292b, 2026-10-20 (fallback transcript; ir-stress census re-measure)"
+  - "repo: nooga/let-go docs/perf/ir-stress-bytecode-baseline.edn (captured 2026-11-28), docs/perf/ir-stress-baseline.edn (captured 2026-11-29), pkg/rt/core/ir/lower.lg (lower-try!, :dot has no case), Makefile (ir-stress-gate, LG_STRESS_STRICT_STRUCTURED), scripts/ir-stress.lg @ 1b7a2ccd, 2026-12-14"
+  - "pr: nooga/let-go#1149 (every corpus form lowers to bytecode, 8e4105d0), #1152 (strict-structured census, per-arity scoring, 01b20cfc), 2026-12-14"
+  - "run: lg dev (1b7a2cc) at nooga/let-go 1b7a2ccd, 2026-12-14 (*ir-compile-fallback-log* transcripts; the censuses were not re-run)"
 created: "2026-09-05"
-updated: "2026-10-19"
+updated: "2026-12-14"
 status: stable
 ---
 
@@ -72,6 +75,21 @@ ir-compile: defn g fell back to direct compile: #error {:message "ir/lower: unsu
 
 That output is from `b82588292b` (run: lg dev (b825882) at nooga/let-go b82588292b, 2026-10-20). The reason is printed as an `#error` map with `:message` and `:data`, not as the bare message that the earlier build printed.
 
+On `main` at `1b7a2ccd` the same `defn` lowers, because #1149 gave `ir.lower` a `:try` case, and the fallback log stays empty. A raw `.` member form is a shape that still falls back there (run: lg dev (1b7a2cc) at nooga/let-go 1b7a2ccd, 2026-12-14):
+
+```
+$ lg -e "(do (require 'ir.passes.pipeline) (set! *ir-compile* true) (set! *ir-compile-verbose* true)
+         (eval '(defn g [x] (try (inc x) (catch e 0))))
+         [(deref *ir-compile-fallback-log*) (g 1) (g :a)])"
+[[] 2 0]
+
+$ lg -e "(do (require 'ir.passes.pipeline) (set! *ir-compile* true) (set! *ir-compile-verbose* true)
+         (deftype P [px]) (eval '(defn g [p] (. p px)))
+         (deref *ir-compile-fallback-log*))"
+ir-compile: defn g fell back to direct compile: #error {:message "ir/lower: unsupported op for lowering: :dot", :data {:fn :lower :type let-go.lang.Keyword :value :dot}}
+[[g "#error {:message \"ir/lower: unsupported op for lowering: :dot\", :data {:fn :lower :type let-go.lang.Keyword :value :dot}}"]]
+```
+
 Under `*ir-compile-strict*` the same `defn` throws, so a test asserting that a form lowers can gate on it. The `ir-stress` harness binds strict mode for exactly that reason: with the default settings a downgrade to bytecode would score as a pass.
 
 ### What does not lower to bytecode
@@ -83,7 +101,7 @@ The first census of the bytecode path (#580, 2026-07-24) measured what `*ir-comp
 | `lower-go` (path 3) | 99.5% | 11 / 2432 |
 | `lower` (path 2) | 70.7% | 713 / 2432 |
 
-Two buckets held most of the 713: `:lower/not-on-stack/*` (535) and `:lower/unsupported-op/:try` (144). Both come from one cause. The IR is indexed RPN, so every operand is already an instruction index, but `ir.lower` discards the index and reconstructs a stack depth, and a value defined in another block or displaced by an earlier materialization has no computable depth. The stack VM gives lowering nowhere to spill: its addressing is `LOAD_ARG`, `LOAD_CLOSEDOVER`, and depth-relative `DUP_NTH`, with no writable frame slots. `try` has no emission case for the same reason, because a value cannot survive a handler boundary the stack cannot express. The direct compiler never meets the problem: a post-order walk maps onto a stack by construction. The same cause produces the extra `DUP_NTH` shuffle measured in #579 (`fib` at 23 instructions against the direct compiler's 18). Those numbers are from that date and are superseded by the re-measurement below. `lower.lg` and `lower_go.lg` have changed substantially since `0911118` (`b82588292b`, 2026-10-19), so the counts are a historical measurement. The `try` claim still holds in source and in the re-measurement below: `ir.lower`'s op dispatch has no `:try` case and falls through to the `unsupported op for lowering` throw (`pkg/rt/core/ir/lower.lg`, `b82588292b`).
+Two buckets held most of the 713: `:lower/not-on-stack/*` (535) and `:lower/unsupported-op/:try` (144). Both come from one cause. The IR is indexed RPN, so every operand is already an instruction index, but `ir.lower` discards the index and reconstructs a stack depth, and a value defined in another block or displaced by an earlier materialization has no computable depth. The stack VM gives lowering nowhere to spill: its addressing is `LOAD_ARG`, `LOAD_CLOSEDOVER`, and depth-relative `DUP_NTH`, with no writable frame slots. `try` has no emission case for the same reason, because a value cannot survive a handler boundary the stack cannot express. The direct compiler never meets the problem: a post-order walk maps onto a stack by construction. The same cause produces the extra `DUP_NTH` shuffle measured in #579 (`fib` at 23 instructions against the direct compiler's 18). Those numbers are from that date and are superseded by the re-measurement below. `lower.lg` and `lower_go.lg` have changed substantially since `0911118` (`b82588292b`, 2026-10-19), so the counts are a historical measurement. The `try` claim still held in source at `b82588292b` and in the re-measurement of that commit below: `ir.lower`'s op dispatch had no `:try` case and fell through to the `unsupported op for lowering` throw (`pkg/rt/core/ir/lower.lg`, `b82588292b`). It no longer holds on `main`; see the `1b7a2ccd` paragraph below.
 
 **Re-measured at `b82588292b`, 2026-10-20** (run: lg dev (b825882) at nooga/let-go b82588292b, 2026-10-20; `make ir-stress-bytecode` and `LG_STRESS_BACKEND=lower-go`, counts only, timings ignored):
 
@@ -93,6 +111,25 @@ Two buckets held most of the 713: `:lower/not-on-stack/*` (535) and `:lower/unsu
 | `lower` (path 2) | 87% | 335 / 2658 (2323 pass) |
 
 Failures on `lower` by bucket: `:lower/not-on-stack/block-arg` 146, `:lower/not-on-stack/call` 66, `:lower/not-on-stack/inc` 1 (not-on-stack total 213), `:lower/unsupported-op/try` 56, `:lower/unsupported-op/div` 9, and several `junk-below mismatch` shapes at about 1 to 15 each.
+
+**On `main` at `1b7a2ccd`, 2026-12-14** (from the committed baseline files; the censuses were not re-run for this page):
+
+| backend | failures | source |
+|---|---|---|
+| `lower-go` (path 3) | 0 / 5336 | `docs/perf/ir-stress-baseline.edn`, captured 2026-11-29 |
+| `lower` (path 2) | 0 / 2680 | `docs/perf/ir-stress-bytecode-baseline.edn`, captured 2026-11-28 |
+
+#1149 (commit `8e4105d0`) closed the bytecode path. Its message gives the count before it as 335 of 2658 and after it as none of 2680. The baseline's note lists what closed each bucket:
+
+- `:try` lowers to a `TRY_PUSH` region that invokes the body, handler and finally closures `build-try` makes, and `:div` lowers to `OP_DIV` (the `unsupported-op` buckets).
+- `ir.lower` runs `legalize-for-stack!` on a private copy of the IR. It drops dead block params, then threads every value a block reads from outside itself, by ref or by branch-target arg, through block args (the `not-on-stack` buckets).
+- When the predecessors of a join disagree on junk-below, `lower` lowers again with that join entered through `OP_RECUR` (the `junk-below mismatch` shapes).
+
+The note also names a gap outside the corpus: `:dot`, a raw `.` member form, has no bytecode lowering. [Bytecode lowering](bytecode-lowering.md) describes the three mechanisms.
+
+The two totals are not comparable. Since #1152 the `lower-go` census counts a multi-arity function once per arity, so its `:total` counts function bodies, and its corpus lists every tracked `.lg` file (the commit message says it listed 247 of 522 before). The `lower-go` gate also runs with `LG_STRESS_STRICT_STRUCTURED=1`, so a function that would lower only through `lower-go`'s goto-and-label emitter counts as a failure (`Makefile`, `ir-stress-gate`; the baseline's note).
+
+With nothing in the corpus falling back, #1149's second commit compared the IR path against the default compiler directly (`test/ir_differential_test.lg`) and fixed the differences that test found. The ones that changed a pass are in [IR passes](ir-passes.md).
 
 ### When path 2 pays
 
@@ -114,7 +151,7 @@ Every knob above changes which forms convert, so a change to one is a coverage c
 | Command | Measures |
 |---|---|
 | `make ir-stress` | native-lowering pass rate over the committed corpus |
-| `make ir-stress-gate` | the same, ratcheted against `docs/perf/ir-stress-baseline.edn`; fails if failures grew |
+| `make ir-stress-gate` | the same, ratcheted against `docs/perf/ir-stress-baseline.edn`; fails if failures grew. On `main` at `1b7a2ccd` it runs with `LG_STRESS_STRICT_STRUCTURED=1` (#1152) |
 | `make ir-stress-bytecode-gate` | the bytecode path (`LG_STRESS_BACKEND=lower`) against its own baseline |
 | `make parity-full` | runs `scripts/gogen-parity.sh --full`: the Clojure test suite, ir-stress `lower-go`, and ir-stress `ir-compile`, each run untagged and under `-tags gogen_ir`; plus the deftype fixtures, which run through `scripts/gogen-trampoline.lg` and are checked against the bytecode VM. Fails if pass/fail counts, failure-bucket distributions, or per-test identity lists differ between the two builds for those three suites, or if a deftype fixture fails its check |
 

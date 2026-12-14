@@ -5,9 +5,9 @@ title: "Type Inference and the Type Cache"
 description: "How the let-go compiler infers types during IR lowering, why the Go lowering step moved from a wall-clock budget to an unbounded fixpoint run (with a drain-count bound on other callers), and the proposed mergeable type cache for parallel lowering."
 tags: [compiler, bytecode, runtime]
 resource: "https://github.com/nooga/let-go/blob/b82588292b58ac70908895cc6d9b05e68401e261/docs/design/parallel-lowering-and-type-cache.md"
-sources: ["design: parallel-lowering-and-type-cache.md, 2026-06-05", "repo: nooga/let-go docs/design/parallel-lowering-and-type-cache.md pkg/rt/core/ir/passes/typeinfer.lg pkg/rt/core/ir/lattice.lg pkg/rt/core/ir/passes/pipeline.lg pkg/rt/core/ir/lower_go.lg pkg/rt/core/core.lg pkg/rt/parallel.go pkg/rt/lang.go pkg/vm/var.go cmd/lgbgen/main.go Makefile @ b82588292b, 2026-10-20"]
+sources: ["design: parallel-lowering-and-type-cache.md, 2026-06-05", "repo: nooga/let-go docs/design/parallel-lowering-and-type-cache.md pkg/rt/core/ir/passes/typeinfer.lg pkg/rt/core/ir/lattice.lg pkg/rt/core/ir/passes/pipeline.lg pkg/rt/core/ir/lower_go.lg pkg/rt/core/core.lg pkg/rt/parallel.go pkg/rt/lang.go pkg/vm/var.go cmd/lgbgen/main.go Makefile @ b82588292b, 2026-10-20", "repo: nooga/let-go pkg/rt/core/ir/passes/infer_arg_types.lg, pkg/rt/core/ir/passes/pipeline.lg (call-with-decl-registries), pkg/rt/core/ir/lower_go.lg (go-type of [:dtype T]) @ 1b7a2ccd, 2026-12-14; pr: nooga/let-go#1138 (9dc89bac), #1157 (f76aa85b); only the parameter-inference paragraph was added, the rest of the page is still as checked at b82588292b"]
 created: "2026-07-02"
-updated: "2026-10-20"
+updated: "2026-12-14"
 status: stable
 ---
 
@@ -89,6 +89,8 @@ The design note states that a cache entry is a point in this lattice, merging tw
 - **Committed artifact**: the design note proposes committing the converged cache, as is done for the lowered tree. A sequential, unbounded "warm to fixpoint" step would produce it, and `make generate` would run that step. Lowering would then read the cache.
 
 Current inference already uses information from declarations rather than from a cache. A self-recursive call to a function with a declared return type takes that type from `*declared-return-types*` ([typeinfer.lg](https://github.com/nooga/let-go/blob/b82588292b58ac70908895cc6d9b05e68401e261/pkg/rt/core/ir/passes/typeinfer.lg#L84)). Constructor types for `deftype` come from `*deftype-ctor-types*` ([typeinfer.lg](https://github.com/nooga/let-go/blob/b82588292b58ac70908895cc6d9b05e68401e261/pkg/rt/core/ir/passes/typeinfer.lg#L50)).
+
+Parameter types also come from how a function uses its parameters. `infer-arg-types` runs before `typeinfer` in each typeinfra epoch and types an unhinted `:load-arg` from the ops that read it. On `main` at 1b7a2ccd two sources were added to the arithmetic and comparison ops it already used: a parameter read by a bit op (`bit-and`, `bit-xor`, the shifts, `bit-not` and the rest) is typed `:int` (#1138), and a parameter used as the receiver of `(. obj field)` is typed `[:dtype T]` when exactly one deftype in the namespace declares that field (#1157). `lower_go.lg` lowers `[:dtype T]` to the Go pointer type `*T`. [IR passes](ir-passes.md) describes the pass, and [Go backend](go-backend.md) what the `*T` parameter means for calls.
 
 ### Comparison
 
