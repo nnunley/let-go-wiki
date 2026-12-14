@@ -5,9 +5,9 @@ title: "Runtime Image and Stdlib Cache"
 description: "Embedded LGB bytecode bundle of the core library, decoded at boot, and the planned runtime image design."
 tags: [runtime, compiler, go, bytecode]
 resource: "https://github.com/nooga/let-go/blob/b82588292b58ac70908895cc6d9b05e68401e261/docs/design/runtime-image-and-stdlib-cache.md"
-sources: ["design: runtime-image-and-stdlib-cache.md, 2026-06-05", "repo: nooga/let-go pkg/bytecode pkg/bundle pkg/cli pkg/compiler/eval.go pkg/rt/boot.go pkg/rt/bootcore.go pkg/rt/coreload.go pkg/rt/core_embed.go pkg/rt/core_embed_bootstrap.go pkg/rt/core/core.lg pkg/rt/lang.go pkg/rt/run.go pkg/vm/func.go pkg/vm/namespace.go pkg/vm/vm.go pkg/bytecode/debug_companion.go cmd/lgbgen docs/design/runtime-image-and-stdlib-cache.md docs/design/parallel-lowering-and-type-cache.md docs/master-plan.md docs/perf/size-boot-audit/README.md benchmark/results.md @ b82588292b, 2026-10-20"]
+sources: ["design: runtime-image-and-stdlib-cache.md, 2026-06-05", "repo: nooga/let-go pkg/bytecode pkg/bundle pkg/cli pkg/compiler/eval.go pkg/rt/boot.go pkg/rt/bootcore.go pkg/rt/coreload.go pkg/rt/core_embed.go pkg/rt/core_embed_bootstrap.go pkg/rt/core/core.lg pkg/rt/lang.go pkg/rt/run.go pkg/vm/func.go pkg/vm/namespace.go pkg/vm/vm.go pkg/bytecode/debug_companion.go cmd/lgbgen docs/design/runtime-image-and-stdlib-cache.md docs/design/parallel-lowering-and-type-cache.md docs/master-plan.md docs/perf/size-boot-audit/README.md benchmark/results.md @ b82588292b, 2026-10-20", "repo: nooga/let-go pkg/rt/load_bundle.go, pkg/rt/bundletable.go, pkg/rt/lang.go, pkg/rt/run.go, pkg/bytecode/decoder.go, docs/design/load-bundle.md @ 1b7a2ccd, 2026-12-14", "pr: nooga/let-go#1146 (load-bundle, 5f4c4aea), 2026-12-14", "run: lg dev (1b7a2cc) at nooga/let-go 1b7a2ccd, 2026-12-14 (load-bundle var and docstring)"]
 created: "2026-07-02"
-updated: "2026-10-20"
+updated: "2026-12-14"
 status: stable
 ---
 
@@ -44,6 +44,20 @@ flowchart TD
 - `lg file.lgb` runs an `.lgb` file; the script dispatcher routes the `.lgb` extension to the bundle loader [12].
 - `lg -b file.lg out` writes a standalone executable: a copy of the `lg` binary with the LGB payload, an optional resource archive, and a trailer appended [12][13]. The payload's namespace chunks are the namespaces loaded during compilation plus the main namespace [12].
 - `-z` DEFLATE-compresses the bundle body. `-strip` moves source maps and local-variable tables into a `.debug` companion [12]. The split is done by `bytecode.SplitDebug`, which returns the stripped bundle and the companion [22].
+
+## Implemented: Loading a Bundle from Running Code
+
+On `main` at 1b7a2ccd (#1146, commit 5f4c4aea; in no release yet), a running program can load a compiled bundle with `(load-bundle path)`. The var is `let-go.core/load-bundle` and takes one path string. Before this, only the command line and core boot read an `.lgb` (`docs/design/load-bundle.md`) [23][24].
+
+- **What it runs.** `rt.LoadBundleIn` reads the file, decodes it, runs the bundle's eagerly decoded namespace chunks in `NSOrder`, and then runs the main chunk if it was not one of them. It calls `ApplyGoOverrides` after each namespace. It returns the main chunk's value. A read, decode or run error is returned with the path in its message [23].
+- **Deferral.** The decode asks `bytecode.DecodeBundle` to defer every namespace. A namespace is left undecoded only when the bundle marks it self-contained (a `FlagNSRanges` entry). The design note states that `lg -c` writes no namespace ranges, so every namespace in an `lg -c` bundle loads eagerly, and deferral applies to bundles written with ranges, as `lgbgen` writes them [24]. A bundle whose debug information was split decodes eagerly with its companion [23].
+- **The bundle table.** Each deferred namespace is recorded in `bundleTable` (`pkg/rt/bundletable.go`) and marked needs-load before any chunk runs, so an eager chunk that requires one finds it. The first lookup of such a namespace decodes and runs its chunk, before any namespace loader is asked and with none installed. A chunk that fails keeps its entry and its mark, so a later `require` retries [25].
+- **Namespaces already loaded.** A namespace that was loaded before the call is not deferred again and stays as it is. A namespace that decoded code only referred to (`nsReferredOnly` in `pkg/rt/lang.go`) does not count as loaded. A namespace the bundle runs eagerly is redefined, and it drops the deferred entry an earlier bundle left for it [23][25].
+- **Context.** The eager chunks run in the caller's execution context, so dynamic bindings around the call (`with-out-str`, `binding`) apply to them. A deferred namespace runs at the root context when it is required. `*ns*` is restored after the call [23].
+- **No compiler.** The native reads and runs bytecode only; `load_bundle.go` imports `pkg/bytecode` and `pkg/vm` [23]. The design note says it works from the interpreter binary alone [24].
+- **Concurrency limit.** Two goroutines that require the same deferred namespace at once can see it half-built, as with the namespace loaders (doc comment on `LoadBundle`) [23].
+
+`DecodeBundle` changed with it: when the caller's `deferNS` accepts the namespace that is the unit's main chunk, the decoder now decodes that namespace instead of returning an error, so a caller can ask to defer every namespace without knowing which one is main (`pkg/bytecode/decoder.go`).
 
 ## Bytecode Format (LGB)
 
@@ -179,6 +193,15 @@ https://github.com/nooga/let-go/blob/b82588292b58ac70908895cc6d9b05e68401e261/pk
 
 [22] **pkg/bytecode/debug_companion.go**: `SplitDebug` (line 49), removes source maps and local-variable tables and returns the companion; called from `pkg/cli/cli.go` (line 196, line 315)
 https://github.com/nooga/let-go/blob/b82588292b58ac70908895cc6d9b05e68401e261/pkg/bytecode/debug_companion.go
+
+[23] **pkg/rt/load_bundle.go** @ 1b7a2ccd: `LoadBundle`, `LoadBundleIn`, `decodeBundleFile`, `installLoadBundle` (the `load-bundle` native and its docstring)
+https://github.com/nooga/let-go/blob/1b7a2ccd80a9f30001044d6bfdc94720f4a7ea1e/pkg/rt/load_bundle.go
+
+[24] **docs/design/load-bundle.md** @ 1b7a2ccd: design note for `load-bundle` (`status: active`, `last-verified: 2026-11-29`)
+https://github.com/nooga/let-go/blob/1b7a2ccd80a9f30001044d6bfdc94720f4a7ea1e/docs/design/load-bundle.md
+
+[25] **pkg/rt/bundletable.go** @ 1b7a2ccd: `bundleTable`, `RegisterBundleNamespaces`, `loadFromBundleTable`, `forgetBundleNamespace`
+https://github.com/nooga/let-go/blob/1b7a2ccd80a9f30001044d6bfdc94720f4a7ea1e/pkg/rt/bundletable.go
 
 ---
 

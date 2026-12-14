@@ -10,12 +10,13 @@ sources:
   - "pr: nooga/let-go#443 (opcode-set capability), #608/#622 (capability reject messages, lg -v), #501 (DEFLATE body), #502 (compressed embedded core), #745 (func chunk identity), #624 (split debug), #781 (TagDefMetaPairs, the first version-1 tag, merged 2026-09-06), 2026-09-05"
   - "repo: nooga/let-go pkg/bytecode/tags.go @ ee55803 (re-verified for #781), 2026-09-06"
   - "repo: nooga/let-go pkg/bytecode/{tags,encoder,decoder,capabilities,deferred}.go and cmd/lgbgen/main.go @ b82588292b, 2026-10-19"
+  - "repo: nooga/let-go pkg/bytecode/decoder.go (DecodeBundle decodes a deferred main namespace), pkg/rt/load_bundle.go @ 1b7a2ccd, 2026-12-14; pr: nooga/let-go#1146 (load-bundle, 5f4c4aea)"
   - "pr: nooga/let-go#1061 (CapTypedConstants, TagRecordTypeNS, TagRecordNS, TagDTypeInstance), #984 (FlagNSRanges, DecodeBundle), 2026-10-19"
   - "lg -c and lg -z -c bundles exchanged between lg 1.13.0 (369e2a69) and main @ c0a93f0d, both directions rejected with opcode set mismatch (47 vs 49), 2026-11-14"
   - "repo: nooga/let-go pkg/bytecode/{decoder,opcode_migration}.go @ c0a93f0d (resolveOpcodeSet, migrationRegistry); pr: nooga/let-go#407, #1058, 2026-11-14"
   - "design: docs/superpowers/specs/2026-05-23-lgb-v2-design.md (local, 2026-07-02)"
 created: "2026-07-02"
-updated: "2026-11-14"
+updated: "2026-12-14"
 status: stable
 ---
 
@@ -124,7 +125,7 @@ The [bytecode package](https://github.com/nooga/let-go/tree/main/pkg/bytecode) p
 
 - `Encode(w, m *Module)` and `Decode(r) (*Module, error)`: serialize and deserialize.
 - `DecodeToExecUnit(r, resolve VarResolver) (*ExecUnit, error)`: decode ready to run.
-- `DecodeBundle(data, resolve, deferNS)`: decode an in-memory bundle, leaving a namespace that carries a `FlagNSRanges` entry and that `deferNS` accepts undecoded until it is first required (`pkg/bytecode/deferred.go`). The runtime boots the core bundle this way (`pkg/rt/coreload.go`).
+- `DecodeBundle(data, resolve, deferNS)`: decode an in-memory bundle, leaving a namespace that carries a `FlagNSRanges` entry and that `deferNS` accepts undecoded until it is first required (`pkg/bytecode/deferred.go`). The runtime boots the core bundle this way (`pkg/rt/coreload.go`). On `main` at 1b7a2ccd, `load-bundle` (#1146) also decodes through it and asks to defer every namespace; when `deferNS` accepts the namespace that is the unit's main chunk, the decoder decodes that namespace instead of returning an error (`pkg/bytecode/decoder.go`). See [runtime image](runtime-image.md) for how the loaded bundle's deferred namespaces are run.
 - `StripDebug` and `SplitDebug`: produce the stripped artifact and its companion; `HasSplitDebug` is the cheap header probe the loaders use.
 - `DescribeCapabilities` and `FormatVersionReport`: the human-readable capability and version text used by reject errors and `lg -v`.
 

@@ -5,9 +5,9 @@ title: "Bytecode Compiler"
 description: "How let-go compiles source code to bytecode: the reader, Indexed-RPN IR intermediate form, and code emission pipeline."
 tags: [compiler, bytecode, vm]
 resource: "https://github.com/nooga/let-go/tree/main/pkg/compiler"
-sources: ["repo: nooga/let-go pkg/compiler, pkg/bytecode, pkg/ir (via .lg), 2026-07-02", "repo: nooga/let-go pkg/compiler, pkg/bytecode, pkg/bundle, pkg/cli, pkg/vm, pkg/ir, pkg/rt/core/ir, pkg/rt/core/core.lg, pkg/rt/core/lg/compiler.lg, docs/guide/usage.md @ b82588292b, 2026-10-20"]
+sources: ["repo: nooga/let-go pkg/compiler, pkg/bytecode, pkg/ir (via .lg), 2026-07-02", "repo: nooga/let-go pkg/compiler, pkg/bytecode, pkg/bundle, pkg/cli, pkg/vm, pkg/ir, pkg/rt/core/ir, pkg/rt/core/core.lg, pkg/rt/core/lg/compiler.lg, docs/guide/usage.md @ b82588292b, 2026-10-20", "repo: nooga/let-go pkg/compiler/compiler.go, pkg/cli/cli.go, pkg/cli/wasm.go, pkg/rt/core/ir/lower.lg, pkg/rt/core/ir/passes/legalize.lg, pkg/rt/core/lg/commands/compile.lg, docs/guide/usage.md @ 1b7a2ccd, 2026-12-14", "pr: nooga/let-go#1132 (entry frame omits (apply -main ...), 4e0587ae), #1129 (lg -w -entry-frame-entry, 35bdf0e3), #1149 (every corpus form lowers to bytecode, 8e4105d0), #1153 (single-use values emitted at their use, da4e1b01), #1130, #1134 (lg compile -whole-program and -w), 2026-12-14"]
 created: "2026-07-02"
-updated: "2026-10-20"
+updated: "2026-12-14"
 status: stable
 ---
 
@@ -39,11 +39,12 @@ flowchart LR
    - Reader conditionals always match `:lg` and `:default`. The `:clj` branch matches only when `LG_READ_CLJ` is set (or `SetMatchCljConditional` is called). The `:bb` branch matches only when `LG_READ_BB` is set.
    - The compiler rejects end of input inside an unfinished top-level form (commit subject at b82588292b, #1021).
 
-2. **Default emission: Go compiler** (`pkg/compiler/compiler.go`): `Context.CompileMultiple` (line 220) is the public entry point and calls `compileMultiple` (line 239). `compileMultiple` reads the input and compiles each form with `compileForm` (called at line 280; defined at line 627). Instructions are appended to a `vm.CodeChunk` by `emit` and `emitWithArg` (lines 395 and 399). The compiler records the chunk's maximum stack depth with `SetMaxStack`, tracks closed-over locals for closures (`closedOvers`, line 72), and emits `OP_TAIL_CALL` for tail calls (line 1022). `OP_TAIL_CALL` reuses the current frame.
-   - `CompileMultipleForEntryFrame` (line 230) compiles the same input but omits the call to the selected entry function. The `-entry-frame-entry` flag uses it.
+2. **Default emission: Go compiler** (`pkg/compiler/compiler.go`): `Context.CompileMultiple` (line 220) is the public entry point and calls `compileMultiple` (line 239). `compileMultiple` reads the input and compiles each form with `compileForm` (called at line 280; defined at line 647). Instructions are appended to a `vm.CodeChunk` by `emit` and `emitWithArg` (lines 415 and 419). The compiler records the chunk's maximum stack depth with `SetMaxStack`, tracks closed-over locals for closures (`closedOvers`, line 72), and emits `OP_TAIL_CALL` for tail calls (line 1042). `OP_TAIL_CALL` reuses the current frame. Line numbers in this item are at 1b7a2ccd.
+   - `CompileMultipleForEntryFrame` (line 230) compiles the same input but omits the top-level call to the selected entry function. The `-entry-frame-entry` flag uses it.
+   - The omission is done by `omitTopLevelEntryCall` (line 351), and only while the current namespace is the entry's namespace. It matches `(entry ...)` and, since #1132 (commit 4e0587ae, on `main`), `(apply entry ...)` and `(clojure.core/apply entry ...)` (`isEntryCall`, line 391). The call is matched on its own, inside a top-level `do`, or inside `(when-not *compiling-aot* ...)`, and is replaced with `nil`. Function bodies, quotes and other nested expressions are not traversed, so a call under `when` or `let` stays in the bytecode.
 
 3. **IR path** (opt-in): Enabled by binding `*ir-compile*` to true.
-   - **Trigger.** The `defn` macro in `pkg/rt/core/core.lg` calls `ir.passes.pipeline/compile-form` on the whole defn form, rebuilt from the name and forms (`whole-form`, `pkg/rt/core/core.lg` line 1103), when `*ir-compile*` is true. If that call throws, the macro falls back to the plain `(fn ...)` expansion. With `*ir-compile-strict*` true (default `false`), the macro throws instead. Top-level `(def NAME (name* ... (fn ...)))` forms are routed through `maybeIRCompileDefFnArg` (`pkg/compiler/compiler.go`, line 2707) under the same flag.
+   - **Trigger.** The `defn` macro in `pkg/rt/core/core.lg` calls `ir.passes.pipeline/compile-form` on the whole defn form, rebuilt from the name and forms (`whole-form`, `pkg/rt/core/core.lg` line 1103), when `*ir-compile*` is true. If that call throws, the macro falls back to the plain `(fn ...)` expansion. With `*ir-compile-strict*` true (default `false`), the macro throws instead. Top-level `(def NAME (name* ... (fn ...)))` forms are routed through `maybeIRCompileDefFnArg` (`pkg/compiler/compiler.go`, line 2752 at 1b7a2ccd) under the same flag.
    - **Build.** `ir.build` (`pkg/rt/core/ir/build.lg`, for example `build-form` at line 376) constructs an IR function from the forms. The IR is an indexed-RPN, block-parameter SSA form (`pkg/ir/op_generated.go`). Its `:insts` vector is indexed by `InstId`, and every operand in `:refs` is an `InstId` (`docs/perf/ir-stress-bytecode-baseline.edn`). Operation and data definitions are in `pkg/ir/ir_ops.lg`, `pkg/ir/ir_data.lg`, and `pkg/ir/op_generated.go`.
    - **Passes.** `default-pass-list` in `pkg/rt/core/ir/passes/pipeline.lg` runs, in order:
      1. the typeinfra epoch, labeled `infer-arg-types`. `run-typeinfra-epoch` (`pipeline.lg`, line 46) runs `infer-arg-types` and `typeinfer`, then `lat/flush-state-types!` writes the inferred types back onto instructions;
@@ -59,7 +60,7 @@ flowchart LR
      `run-pass-list` skips an epoch entry when neither `:insts` nor `:blocks` was replaced since the previous epoch, so the epochs do not always run.
      Dominance analysis is in `pkg/rt/core/ir/dominance.lg`.
    - **Inlining.** `passes/inline.lg` is off by default: `ir.passes.inline/*enable-inline*` is `false`. When it is bound to true, a callee is inlined if it does not rebind var roots, is not self-recursive, and has at most 40 instructions.
-   - **Lowering to bytecode.** `pkg/rt/core/ir/lower.lg` emits bytecode with `chunk-emit`. A value with more than one use is stored at a stack slot, and later uses copy it with `OP_DUP_NTH`. A single-use value is consumed where it sits when it is at the top of the stack.
+   - **Lowering to bytecode.** `pkg/rt/core/ir/lower.lg` emits bytecode with `chunk-emit`. A value with more than one use is stored at a stack slot, and later uses copy it with `OP_DUP_NTH`. A single-use value is consumed where it sits when it is at the top of the stack. On `main` at 1b7a2ccd, `lower` first runs `legalize-for-stack!` on a private copy of the IR (#1149), and a pure op or call with one use in its own block is emitted at that use, operands first (#1153). [Bytecode lowering](bytecode-lowering.md) covers both.
    - **Lowering to Go.** `pkg/rt/core/ir/lower_go.lg` emits Go source. `lg compile` calls `ir.passes.pipeline/lower-all-ns-to-go-result` (`pkg/rt/core/lg/compiler.lg`, line 241).
 
 4. **Opcodes and chunks** (`pkg/vm/vm.go`): The opcode set is defined in `pkg/vm/vm.go`, including `OP_LOAD_CONST`, `OP_LOAD_ARG`, `OP_INVOKE`, `OP_RETURN`, `OP_TAIL_CALL`, `OP_BRANCH_TRUE`, `OP_MAKE_CLOSURE`, `OP_TRY_PUSH`, and specialized arithmetic and comparison opcodes such as `OP_ADD` and `OP_LT`. `CodeChunk` (line 190) holds `maxStack`, `consts`, `code` (int32 words), `sourceMap`, and `localVars`.
@@ -73,20 +74,21 @@ flowchart LR
 - **`lg app.lg`**: Source is compiled in memory with `CompileMultiple` (`pkg/cli/cli.go`, line 109) and run. `lg -e` compiles its argument the same way (line 78).
 - **REPL** (`pkg/cli/repl.go`): REPL input is compiled through the same pipeline. Each line is evaluated by `runForm` (`pkg/cli/cli.go`, line 77), which calls `CompileMultiple` (line 78). `repl.go` calls `runForm` at line 136.
 - **`lg -c app.lgb app.lg`**: `compileLG` (`pkg/cli/cli.go`, line 277) writes the `.lgb` file. If namespaces were loaded during compilation, the file is written in bundle form with a namespace table. The result runs without recompilation: `lg app.lgb`.
-  - `-entry-frame-entry ns/name` uses `CompileMultipleForEntryFrame` (line 290), which omits the call to that entry from the bytecode.
+  - `-entry-frame-entry ns/name` uses `CompileMultipleForEntryFrame` (line 290), which omits the top-level call to that entry from the bytecode, written as `(name ...)` or `(apply name ...)` (item 2 above). The flag needs `-c` or `-w`, and the name must be `main` or `-main` (`pkg/cli/cli.go`, lines 608-614).
   - `-z` DEFLATE-compresses the bytecode body. The header stays plaintext (`docs/guide/usage.md`).
   - `-strip` moves source maps and local-variable tables into a `.debug` companion bound to the payload by SHA-256 (`docs/guide/usage.md`).
 - **`lg -b myapp app.lg`**: `bundleBinary` (`pkg/cli/cli.go`, line 145) appends the bytecode and resource archive to a copy of the `lg` executable, or to the binary named by `-bundle-base` for another target. The trailer is one of three formats: legacy `LGBX` (12 bytes), `LGB2` with resources (20 bytes), or `LGB3` with a storage id (28 bytes) (`pkg/bundle/bundle.go`, lines 13-15).
 - **`lg-runtime`** (`cmd/lg-runtime/main.go`): Runs `.lgb` bytecode and bundles. Its package comment (`cmd/lg-runtime/main.go`, line 7) states that it never imports `pkg/compiler` or `pkg/resolver`, so a binary built with `-bundle-base lg-runtime` cannot evaluate source. `docs/guide/usage.md` (lines 59-63) states the same guarantee.
-- **`lg -w site app.lg`**: `buildWasm` (`pkg/cli/wasm.go`, line 201)
+- **`lg -w site app.lg`**: `buildWasm` (`pkg/cli/wasm.go`, line 288 at 1b7a2ccd)
   1. compiles the program to an in-memory `.lgb`;
   2. writes it as `program.lgb` and a generated `main.go` into a temporary Go module;
   3. builds with `GOOS=js GOARCH=wasm` through the Go toolchain, or through TinyGo when `LETGO_USE_TINYGO=1`;
   4. writes `index.html`, with the wasm gzip-compressed (best compression) and base64-encoded inline (`-w-wasm inline`, the default), or writes a separate `main.wasm` (`-w-wasm external`).
-  - The build also writes `coi-serviceworker.js` (`wasm.go`, line 426). That script sets `Cross-Origin-Embedder-Policy: require-corp` and `Cross-Origin-Opener-Policy: same-origin` (`wasm.go`, lines 188-194), which enables SharedArrayBuffer on hosts that do not send these headers.
-  - `-w-shell` defaults to `xterm`, so the xterm.js shell is included in `index.html` for every `-w` build. `-w-shell none` omits it, and a file path selects a custom template (`pkg/cli/cli.go`, line 439). The build prints the size of the output file.
-- **`lg compile [-o out] app.lg`**: Handled by `lg.commands.compile` and `lg.compiler` (`pkg/rt/core/lg/`). Namespaces are lowered to Go, and code that does not lower stays on the VM as bytecode (`docs/guide/usage.md`). The command requires a Go toolchain on `PATH`.
-- `*compiling-aot*` is set to true during `-c`, `-b`, and `-w` compilation (`pkg/cli/cli.go`, line 661).
+  - The build also writes `coi-serviceworker.js` (`wasm.go`, line 551). That script sets `Cross-Origin-Embedder-Policy: require-corp` and `Cross-Origin-Opener-Policy: same-origin` (`wasm.go`, lines 224-231), which enables SharedArrayBuffer on hosts that do not send these headers.
+  - `-w-shell` defaults to `xterm`, so the xterm.js shell is included in `index.html` for every `-w` build. `-w-shell none` omits it, and a file path selects a custom template (`pkg/cli/cli.go`, line 443). The build prints the size of the output file.
+  - With `-entry-frame-entry ns/-main` (on `main`, #1129), `buildWasm` compiles the program with `CompileMultipleForEntryFrame` and writes the generated `main.go` with `RenderMainForEntryFrame` instead of `RenderMain`. That `main` loads the program, drains linked Go overrides, and then calls the entry. [WASM compilation](wasm-compilation.md) has the sequence.
+- **`lg compile [-o out] app.lg`**: Handled by `lg.commands.compile` and `lg.compiler` (`pkg/rt/core/lg/`). Namespaces are lowered to Go, and code that does not lower stays on the VM as bytecode (`docs/guide/usage.md`). The command requires a Go toolchain on `PATH`. On `main` at 1b7a2ccd it lowers only the named files by default; `-whole-program` also lowers the program namespaces they require (#1130), and `-w <dir>` writes a web app with the lowered program linked into its WASM (#1134). See [lg-compile](lg-compile.md).
+- `*compiling-aot*` is set to true during `-c`, `-b`, and `-w` compilation (`pkg/cli/cli.go`, line 671 at 1b7a2ccd).
 
 # Citations
 

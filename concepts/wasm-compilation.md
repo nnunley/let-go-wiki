@@ -5,15 +5,17 @@ title: "WASM Compilation"
 description: "Compiling let-go programs to WebAssembly pages with lg -w, bytecode, and xterm.js terminal emulation."
 tags: [wasm, compiler, runtime]
 resource: "https://github.com/nooga/let-go/tree/main/wasm"
-sources: ["repo: nooga/let-go pkg/rt/core/lg/compiler.lg @ b82588292b, 2026-10-20", "repo: nooga/let-go wasm/, docs/guide/usage.md, pkg/bundle, 2026-07-02", "repo: nooga/let-go pkg/cli/cli.go, docs/guide/usage.md @ 638b4a6a, 2026-09-07", "repo: nooga/let-go pkg/cli/cli.go, pkg/rt/core/ir/passes/entry_frame.lg, docs/guide/usage.md @ 36b13f79, 2026-09-20", "issue: nooga/let-go#796 closed by pr #902, in v1.13.0, 2026-09-20", "run: lg dev (b825882) at nooga/let-go b82588292b, lg -w output index.html 8.4 MB + coi-serviceworker.js, 2026-10-20", "repo: nooga/let-go wasm/main.go, pkg/cli/cli.go, pkg/cli/wasm.go, pkg/cli/compile.go, pkg/cli/wasm_test.go, pkg/gomod/gomod.go, pkg/rt/wasm/embed.go, pkg/rt/wasm/shell.go, pkg/rt/wasm/rendermain.go, pkg/rt/wasm/lg-host-core.js, pkg/rt/wasm/lg-shell-xterm.js, pkg/rt/wasm/host.html, pkg/rt/term_wasm.go, pkg/rt/run.go, pkg/rt/lang.go, pkg/rt/hoststorage_js_wasm.go, pkg/rt/core/ir/passes/entry_frame.lg, pkg/rt/core/lg/commands/compile.lg, scripts/lg-compile, docs/guide/usage.md, README.md @ b82588292b, 2026-10-20", "pr: nooga/let-go#837 merged 2026-09-10 (commit 1b77130c9b), resolves wasm_exec.js from the selected Go toolchain; nooga/xsofy#193 merged 2026-09-10, keys cached lg binaries by the active Go version, 2026-10-20"]
+sources: ["repo: nooga/let-go pkg/rt/core/lg/compiler.lg @ b82588292b, 2026-10-20", "repo: nooga/let-go wasm/, docs/guide/usage.md, pkg/bundle, 2026-07-02", "repo: nooga/let-go pkg/cli/cli.go, docs/guide/usage.md @ 638b4a6a, 2026-09-07", "repo: nooga/let-go pkg/cli/cli.go, pkg/rt/core/ir/passes/entry_frame.lg, docs/guide/usage.md @ 36b13f79, 2026-09-20", "issue: nooga/let-go#796 closed by pr #902, in v1.13.0, 2026-09-20", "run: lg dev (b825882) at nooga/let-go b82588292b, lg -w output index.html 8.4 MB + coi-serviceworker.js, 2026-10-20", "repo: nooga/let-go wasm/main.go, pkg/cli/cli.go, pkg/cli/wasm.go, pkg/cli/compile.go, pkg/cli/wasm_test.go, pkg/gomod/gomod.go, pkg/rt/wasm/embed.go, pkg/rt/wasm/shell.go, pkg/rt/wasm/rendermain.go, pkg/rt/wasm/lg-host-core.js, pkg/rt/wasm/lg-shell-xterm.js, pkg/rt/wasm/host.html, pkg/rt/term_wasm.go, pkg/rt/run.go, pkg/rt/lang.go, pkg/rt/hoststorage_js_wasm.go, pkg/rt/core/ir/passes/entry_frame.lg, pkg/rt/core/lg/commands/compile.lg, scripts/lg-compile, docs/guide/usage.md, README.md @ b82588292b, 2026-10-20", "pr: nooga/let-go#837 merged 2026-09-10 (commit 1b77130c9b), resolves wasm_exec.js from the selected Go toolchain; nooga/xsofy#193 merged 2026-09-10, keys cached lg binaries by the active Go version, 2026-10-20", "repo: nooga/let-go pkg/cli/cli.go, pkg/cli/wasm.go, pkg/cli/compile.go, pkg/rt/wasm/rendermain.go, pkg/rt/run.go, pkg/compiler/compiler.go, pkg/rt/core/lg/compiler.lg, pkg/rt/core/lg/commands/compile.lg, docs/guide/usage.md @ 1b7a2ccd, 2026-12-14", "pr: nooga/let-go#1129 (lg -w -entry-frame-entry, 35bdf0e3), #1132 (entry frame omits (apply -main ...), 4e0587ae), #1134 (lg compile -w, 7029907b), 2026-12-14"]
 created: "2026-07-02"
-updated: "2026-10-20"
+updated: "2026-12-14"
 status: stable
 ---
 
 # WASM Compilation
 
 let-go compiles programs to WebAssembly web pages with `lg -w`, from the same source that builds a native binary. `lg -w site app.lg` writes `site/index.html` and `site/coi-serviceworker.js`. With the default `-w-wasm inline`, the WASM module is inside `index.html`, gzipped and base64-encoded. At b82588292b a build of a small app produced an 8.4 MB `index.html`; the upstream usage guide says ~6MB. With `-w-wasm external`, the raw module is written as `main.wasm` beside `index.html`.
+
+A plain `lg -w` page runs the whole program as bytecode on the VM inside the WASM module. On `main` at 1b7a2ccd, `lg compile -w <dir>` writes the same page with the program lowered to Go and linked in (#1134); see [Lowered code in a web build](#lowered-code-in-a-web-build).
 
 ## Build Process
 
@@ -49,8 +51,9 @@ flowchart LR
 | `-w-host-eval` | Adds `LetGoHost.eval(code)` and `LetGoHost.request(req, onFrame)`, and keeps the program's runtime parked so they stay callable. |
 | `-w-module <dir>` | Builds inside a caller's Go module, using its `go.mod` and `go.sum` with `-mod=readonly`. `-import` (repeatable, requires `-w-module`) blank-imports a Go package so its `init()` registers its namespaces; the module's `go.mod` must already require that package. |
 | `-strip` | Writes source maps and local-variable tables to a debug companion. |
+| `-entry-frame-entry ns/-main` (or `ns/main`) | On `main` (#1129): compiles the program with its top-level call to that entry omitted, and writes a generated `main` that loads the program, installs linked Go overrides, and then calls the entry. See [Lowered code in a web build](#lowered-code-in-a-web-build). |
 
-`-w` takes exactly one input file. `-w-module` requires `-w`, `-import` requires `-w-module`, and `-strip` requires `-c`, `-b`, or `-w` (`pkg/cli/cli.go`).
+`-w` takes exactly one input file. `-w-module` requires `-w`, `-import` requires `-w-module`, and `-strip` requires `-c`, `-b`, or `-w` (`pkg/cli/cli.go`). `-entry-frame-entry` requires `-c` or `-w` and a value of the form `namespace/main` or `namespace/-main`.
 
 ## Wasm_exec.js and the Go Toolchain
 
@@ -72,7 +75,7 @@ flowchart LR
 
 3. **WASM instantiation.** Inline mode decodes the base64 payload with `DecompressionStream('gzip')` and calls `WebAssembly.instantiate`. External mode streams `main.wasm` as described under Output above. `go.run(instance)` then starts the program.
 
-4. **Program load.** The generated `main` in `pkg/rt/wasm/rendermain.go` calls `rt.DecodeExecUnit` on the embedded `program.lgb`. It runs each namespace chunk in `NSOrder`, skipping the main chunk, and then runs the main chunk. Errors are written to stderr. `*out*` and `*err*` are routed to the host through `_lgOutput`, and `js/emit` events go to `window` events. Storage is routed to browser `localStorage`, keyed by the bundle's storage id (`pkg/rt/hoststorage_js_wasm.go`).
+4. **Program load.** The generated `main` in `pkg/rt/wasm/rendermain.go` calls `rt.DecodeExecUnit` on the embedded `program.lgb`. It runs each namespace chunk in `NSOrder`, skipping the main chunk, and then runs the main chunk. Errors are written to stderr. `*out*` and `*err*` are routed to the host through `_lgOutput`, and `js/emit` events go to `window` events. Storage is routed to browser `localStorage`, keyed by the bundle's storage id (`pkg/rt/hoststorage_js_wasm.go`). A page built with `-entry-frame-entry` replaces this replay with the entry-frame sequence described under [Lowered code in a web build](#lowered-code-in-a-web-build); the host setup around it is the same (`wasmReplaySnippet` and `wasmEntryFrameSnippet` in `rendermain.go`).
 
 5. **Terminal.** The default xterm shell (`pkg/rt/wasm/lg-shell-xterm.js`) writes VM output to the terminal with `LetGoHost.onOutput`, passing each chunk to xterm.js `term.write`. Programs that use the `term` namespace get ANSI colors, cursor positioning, and raw keyboard input through xterm.js ([docs/guide/usage.md](https://github.com/nooga/let-go/blob/main/docs/guide/usage.md), "WASM web apps"). It forwards keystrokes with `LetGoHost.sendInput` and terminal size with `LetGoHost.setSize`. In a WASM build `*in-wasm*` is `true`, and the `term` namespace is defined in `pkg/rt/term_wasm.go`. `term/raw-mode!` is a no-op there because xterm.js always delivers raw input. `read-key` reads from the `*keys*` source, which is backed by the shared buffer.
 
@@ -120,9 +123,30 @@ A native-entry binary built from a program with a top-level `-main` must not run
 
 PR nooga/let-go#902 (in v1.13.0) changed the bytecode instead. `lg -c -entry-frame-entry ns/-main` (or `ns/main`) omits only the selected top-level entry call (`pkg/cli/cli.go`). The generated frame calls `rt.LoadProgramNamespaces` and then `rt.RunProgramMainChunk` with `*compiling-aot*` false, and calls the entry once afterward (`pkg/rt/core/ir/passes/entry_frame.lg`). Other top-level forms, including guarded initialization in required namespaces, still run. Plain `lg -c` keeps the entry call.
 
+The omission is syntactic (`omitTopLevelEntryCall` in `pkg/compiler/compiler.go`). It applies only while the current namespace is the entry's namespace. It recognises a call written `(-main ...)` or, since #1132 (commit 4e0587ae, on `main`), `(apply -main ...)`, with the entry or `apply` optionally namespace-qualified. The call may stand on its own, inside a top-level `do`, or inside `(when-not *compiling-aot* ...)`. A matched call is replaced with `nil`, so sibling forms keep their effects. A call written any other way, such as under `when` or `let`, stays in the bytecode, and the binary runs the entry a second time (`docs/guide/usage.md`, "Compile-time vars"). Before #1132 only `(-main ...)` was recognised, so a program ending in `(apply -main *command-line-args*)` ran `-main` twice.
+
 The `lg compile` subcommand reaches this step through `build-program` in `pkg/rt/core/lg/compiler.lg`. `pkg/rt/core/lg/commands/compile.lg` parses argv and calls `lg.compiler/build-program`. `build-in` in `compiler.lg` calls the `:compile-lgb` host function with the entry as `ns/name`, and the CLI supplies that function as `compileLGBSubprocess` in `pkg/cli/compile.go`. `scripts/lg-compile` takes `--entry-frame` as an option and also writes `<out-dir>/main.go`, the native-entry frame. Without the option it writes only the lowered packages.
 
 Which replay runs the top level depends on the bundle shape. `entry_frame.lg` notes that a single-file `lg -c` bundle has an empty namespace table, so `RunProgramMainChunk` runs the main chunk. When the program requires another namespace, the main chunk is one of the `NSOrder` chunks; `LoadProgramNamespaces` runs it, and `RunProgramMainChunk` returns early.
+
+### Lowered code in a web build
+
+This section describes `main` at 1b7a2ccd; no release carries it yet.
+
+A plain web build replays its program chunks with its own loop (step 4 under Runtime Environment). That loop does not drain Go overrides. Packages lowered by `lg compile` register their overrides from `init()`, and `-w-module` with `-import` can link such packages into the page, but the program's top-level `(-main)` starts during the replay, so the page runs bytecode (commit 35bdf0e3, #1129; `docs/guide/usage.md`, "Compile-time vars").
+
+`lg -w -entry-frame-entry ns/-main` changes both halves:
+
+- `buildWasm` compiles the program with `CompileMultipleForEntryFrame`, so the top-level call to the entry is omitted as it is for `lg -c`.
+- `RenderMainForEntryFrame` (`pkg/rt/wasm/rendermain.go`) writes a `main` that calls `rt.LoadProgramDependencies`, then `rt.RunMainChunk`, then `rt.InvokeProgramEntry`. `LoadProgramDependencies` runs every namespace chunk except the main chunk and calls `ApplyGoOverrides` after each. `RunMainChunk` runs the main chunk and drains the overrides of the namespace it entered (`pkg/rt/run.go`).
+- The entry is invoked through its Var, so a lowered entry runs as Go and an unlowered one runs on the VM.
+- A failing dependency stops the program. A failing main chunk skips the entry but still reaches the `-w-host-eval` hooks (source comment on `wasmEntryFrameSnippet`).
+
+The entry must be a single-arity `defn` taking `[]`, `[argv]` or `[& args]`. `rt.ProgramEntryTakesArgv` reads the binding vector from the Var's `:arglists` while the bundle is built, because a lowered override reports itself variadic whatever its source arity. An `[argv]` entry is called with an empty vector, since a page has no command line; a `[]` or `[& args]` entry is called with no arguments. Any other shape, or a `-main` with no `:arglists` (one made with `def` and `fn`), fails the build with an error prefixed `-entry-frame-entry:`.
+
+`lg compile -w <dir>` (#1134, commit 7029907b) drives this for a whole program. It lowers the program in-process, writes a `lowered_imports.go` that blank-imports the lowered packages, and runs `lg -w -entry-frame-entry` as a child process in that build directory, which it names in `LG_WASM_PREPARED_DIR` (`build-web-in` in `pkg/rt/core/lg/compiler.lg`, `wasmBuildSubprocess` in `pkg/cli/compile.go`). `buildWasm` then writes `program.lgb` and `main.go` into the prepared directory and does not write its own `go.mod`. `-w-shell`, `-w-wasm`, `-w-host-eval` and `-w-audio` pass through from `lg compile` to the child. [lg-compile](lg-compile.md) covers which namespaces are lowered and the flags.
+
+Lowered functions call each other directly. Redefining one, with `with-redefs` or through `-w-host-eval`, changes what VM code sees and not what other lowered code calls. The guide gives that as the reason plain `lg -w` keeps the program on the VM.
 
 # Citations
 
@@ -168,8 +192,17 @@ https://github.com/nooga/let-go/blob/main/pkg/rt/core/ir/passes/entry_frame.lg
 [14] **nooga/let-go#837** — resolve `wasm_exec.js` from the active Go toolchain (merged 2026-09-10)  
 https://github.com/nooga/let-go/pull/837
 
-[15] **pkg/rt/core/lg/compiler.lg** — `build-program` and `build-in`, which call the `:compile-lgb` host function  
+[15] **pkg/rt/core/lg/compiler.lg** — `build-program` and `build-in`, which call the `:compile-lgb` host function; `build-web-program` and `build-web-in` for `lg compile -w`  
 https://github.com/nooga/let-go/blob/main/pkg/rt/core/lg/compiler.lg
+
+[16] **pkg/rt/run.go** — `LoadProgramDependencies`, `RunMainChunk`, `InvokeProgramEntry`, `ProgramEntryTakesArgv`  
+https://github.com/nooga/let-go/blob/main/pkg/rt/run.go
+
+[17] **pkg/compiler/compiler.go** — `CompileMultipleForEntryFrame` and `omitTopLevelEntryCall`  
+https://github.com/nooga/let-go/blob/main/pkg/compiler/compiler.go
+
+[18] **nooga/let-go#1129, #1132, #1134** — entry frames in web builds, `(apply -main ...)` omission, and `lg compile -w`  
+https://github.com/nooga/let-go/pull/1129
 
 ---
 

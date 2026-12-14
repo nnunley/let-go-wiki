@@ -573,3 +573,38 @@ generated.manifest alone. concurrency-model said the async helpers spawn into
 the root scope; since #1141 they spawn through the caller's scope, with
 timeout's timer daemon the one exception. entities/let-go cites go.mod at
 1b7a2ccd, toolchain go1.27.5 (#1165).
+## [2026-12-14] update | build and IR pages at let-go main 1b7a2ccd
+Twelve pages were brought up to nooga/let-go main at 1b7a2ccd (2026-12-13),
+which no release carries yet, so each addition says "on main" and names its
+commit. Everything was read at that commit; the two ir-stress censuses were
+not re-run, and their counts are quoted from the committed baseline files.
+
+lg-compile, wasm-compilation, bytecode-compiler, go-backend: lg compile lowers
+only the named files by default, and -whole-program follows requires within
+the program's source roots (#1130); lg compile -w links the lowered program
+into a web build through a child lg -w -entry-frame-entry (#1134, #1129); the
+entry-frame compile also omits (apply -main ...) (#1132); a no-ns entry file
+is stamped with the namespace it runs in, so -main runs once (#1159).
+
+runtime-image, lgb-bytecode-format: load-bundle and the bundle table of
+deferred namespaces (#1146); DecodeBundle decodes a deferred main namespace.
+
+bytecode-lowering, compile-paths, block-interface-and-liveness: ir.lower
+legalizes a private copy of the IR with legalize-for-stack!, lowers :try and
+:div, and retries a junk-below mismatch with the join normalized to OP_RECUR
+(#1149); the bytecode baseline is 0 of 2680 (captured 2026-11-28) and the
+lower-go baseline 0 of 5336 fn bodies under strict-structured mode (captured
+2026-11-29). A single-use value is emitted at its use (#1153). The var-load
+effect rule lost its callee-only exemption and gained :try and :dot. The
+fallback transcript in compile-paths now has a 1b7a2ccd run: the try form
+lowers, and a raw (. p px) is what still falls back.
+
+structurize: loops whose exit arms rejoin take the join as their exit, capped
+by *max-exit-copy-insts* (#1152).
+
+ir-passes, type-inference, go-backend: infer-arg-types types a param :int from
+bit ops (#1138) and [:dtype T] from a single-owner field read, which lowers as
+a native *T param with guarded callers (#1157); legalize has one threading
+driver (#1150); constfold identities need proven numbers and the (* x 0) fold
+is gone (#1076); DCE and LICM leave an op that may raise in place and CSE
+removes the duplicate it merges (#1149).
