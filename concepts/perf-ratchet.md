@@ -12,8 +12,9 @@ sources:
   - "pr: nooga/let-go#900 (deterministic metrics judged by newest provenance, not the global minimum) merged 2026-09-19 @ 827ef18ba, 2026-09-20"
   - "repo: nooga/let-go docs/perf/ratchet.md (-force, When the pre-push gate runs, Usage), cmd/bench-ratchet/main.go (allocBudget, forced-update global bar), cmd/ratchet-scope, scripts/bench-ratchet-if-affected.sh, .pre-commit-config.yaml:154-175, Makefile:284-290 (BENCH_WRAP), docs/perf/ir-stress-baseline.edn, docs/perf/ir-stress-bytecode-baseline.edn, docs/perf/historical/ @ b82588292b, 2026-10-19"
   - "pr: nooga/let-go#952 (pre-push bench-ratchet scoped to changes that can move it, 436b407d8), #930 (forced update gated on the global deterministic bar, 39b189efc), #911 (BENCH_WRAP, caffeinate by default on macOS, 680c1328a), #974 (ir-stress baseline at zero failures, ed1258f10), #927 (v1.13.0 release baseline frozen, f4497d032), #780 (forced rebaseline reset the deterministic bars, 87579506d), 2026-10-19"
+  - "repo: nooga/let-go cmd/ratchet-scope/main.go (generated.manifest in the scope list; generated.sums removed by #1162) @ 1b7a2ccd, 2026-12-14"
 created: "2026-09-05"
-updated: "2026-10-19"
+updated: "2026-12-14"
 status: stable
 ---
 
@@ -48,7 +49,7 @@ The active baseline is seeded from CI (`seed-baseline`). Since #684 (merged 2026
 
 | Where | What |
 |---|---|
-| pre-push (`.pre-commit-config.yaml:154-161`, `always_run`) | `scripts/bench-ratchet-if-affected.sh`, which asks `cmd/ratchet-scope` whether the pushed range touches the IR or the VM and their transitive Go dependency closure, `pkg/rt/generated.sums` and `generated.manifest`, `go.mod`, `go.sum`, `mise.toml`, or `test/compat` and the clojure-test-suite submodule. If so it runs `make bench-ratchet`; if not, it skips the run. An undeterminable range, a scope-tool failure, or any ambiguity runs the ratchet. The reason is that a runtime, generated-bundle, or policy change can regress a metric with no benchmark file in the diff (#780, narrowed by #952 `436b407d8`; `docs/perf/ratchet.md`, "When the pre-push gate runs") |
+| pre-push (`.pre-commit-config.yaml:154-161`, `always_run`) | `scripts/bench-ratchet-if-affected.sh`, which asks `cmd/ratchet-scope` whether the pushed range touches the IR or the VM and their transitive Go dependency closure, `pkg/rt/generated.manifest` (and `generated.sums` until #1162 retired it), `go.mod`, `go.sum`, `mise.toml`, or `test/compat` and the clojure-test-suite submodule. If so it runs `make bench-ratchet`; if not, it skips the run. An undeterminable range, a scope-tool failure, or any ambiguity runs the ratchet. The reason is that a runtime, generated-bundle, or policy change can regress a metric with no benchmark file in the diff (#780, narrowed by #952 `436b407d8`; `docs/perf/ratchet.md`, "When the pre-push gate runs") |
 | PR CI, opt-in | `perf-pr.yml` runs the A/B only when the PR carries the `perf` label and touches `pkg/**` or `cmd/**` |
 | `main` | `perf-timeline.yml` snapshots every non-docs push to the `perf-data` branch; `pages.yml` fetches that branch on deploy and renders the "are we fast yet" page with `cmd/perf-page` from the committed baseline, the historical files, and the timeline |
 
