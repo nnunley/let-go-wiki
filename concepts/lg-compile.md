@@ -5,9 +5,9 @@ title: "lg-compile"
 description: "Ahead-of-time compilation of let-go source files to Go packages with cross-package function calls."
 tags: [compiler, tooling, go]
 resource: "https://github.com/nooga/let-go/blob/main/scripts/lg-compile"
-sources: ["repo: nooga/let-go scripts/lg-compile, pkg/rt/core/ir/lower_go.lg (lowering), 2026-07-02", "repo: nooga/let-go scripts/lg-compile, pkg/rt/core/lg/compiler.lg, pkg/rt/core/ir/passes/pipeline.lg, pkg/rt/core/ir/lower_go.lg @ b82588292b, 2026-10-19", "repo: nooga/let-go docs/guide/usage.md @ b82588292b, 2026-10-19", "run: lg dev (b825882) at nooga/let-go b82588292b, 2026-10-20 (--entry-frame stdout line)"]
+sources: ["repo: nooga/let-go scripts/lg-compile, pkg/rt/core/ir/lower_go.lg (lowering), 2026-07-02", "repo: nooga/let-go scripts/lg-compile, pkg/rt/core/lg/compiler.lg, pkg/rt/core/ir/passes/pipeline.lg, pkg/rt/core/ir/lower_go.lg @ b82588292b, 2026-10-19", "repo: nooga/let-go docs/guide/usage.md @ b82588292b, 2026-10-19", "run: lg dev (b825882) at nooga/let-go b82588292b, 2026-10-20 (--entry-frame stdout line)", "repo: nooga/let-go pkg/rt/core/lg/compiler.lg, pkg/rt/core/lg/commands/compile.lg, pkg/cli/compile.go, pkg/cli/wasm.go, docs/guide/usage.md @ 1b7a2ccd, 2026-12-14", "pr: nooga/let-go#1130 (-whole-program, 9374a55d), #1134 (lg compile -w, 7029907b), #1159 (no-ns entry file runs -main once, 76b19b4b), 2026-12-14"]
 created: "2026-07-02"
-updated: "2026-10-19"
+updated: "2026-12-14"
 status: stable
 ---
 
@@ -44,7 +44,7 @@ Each `.lg` file's namespace becomes a Go package under `<out-dir>`. For example:
 - `api/core.lg` (ns `api.core`) → `<out-dir>/api/core/core.go` (package `core`)
 - `api/handlers.lg` (ns `api.handlers`) → `<out-dir>/api/handlers/handlers.go` (package `handlers`)
 
-The directory is the namespace path with dots as separators, and the package name is its last segment, with hyphens turned into underscores (`gogen/ns->go-reldir`, `gogen/ns->go-pkg`, [6]). A file with no `ns` form gets a synthetic `ys_<stem>` package.
+The directory is the namespace path with dots as separators, and the package name is its last segment, with hyphens turned into underscores (`gogen/ns->go-reldir`, `gogen/ns->go-pkg`, [6]). A file with no `ns` form gets a synthetic `ys_<stem>` package. That name only names the Go package. The file's code runs in the namespace a top-level `(in-ns 'x)` names, or in `user` when it has none, and the program entry is stamped with that namespace (`compile-program` and `find-in-ns-name` in `pkg/rt/core/lg/compiler.lg`; see [A no-ns entry file](#a-no-ns-entry-file)).
 
 The generated Go packages are importable:
 
@@ -62,10 +62,52 @@ result, err := core.MyFunction(ec, arg1, arg2)
 | **Bytecode** | `lg -c app.lgb app.lg` | `.lgb` (binary module) | Distribute bytecode, run with `lg app.lgb` |
 | **Standalone binary** | `lg -b myapp app.lg` | Self-contained executable | Single-file distribution, no let-go runtime needed |
 | **Native binary** | `lg compile app.lg` | Native executable built through the Go backend ([7]) | Native distribution; needs a Go toolchain on `PATH`. Code that does not lower stays on the VM |
-| **WASM** | `lg -w site app.lg` | `index.html` (~6MB, embedded bytecode + WASM) | Web apps, browser deployment |
+| **WASM** | `lg -w site app.lg` | `index.html` (~6MB, embedded bytecode + WASM) | Web apps, browser deployment. The program runs on the VM inside the WASM module |
+| **WASM, lowered** | `lg compile -w site app.lg` | The same web app, with the lowered program linked into its WASM ([7], #1134, on `main`) | Web apps whose own code should run as Go in the browser. See [lg compile -w](#lg-compile--w) |
 | **Go package** | `lg scripts/lg-compile <out> <prefix> app.lg` | `.go` package tree | Embed in Go programs, direct function calls |
 
 `lg compile` is a separate path from the script. It builds a single program into an executable by writing a Go module and running `go build` on it. It reuses the same Go lowering (`compile-program` in `pkg/rt/core/lg/compiler.lg`), and it writes the same per-namespace package tree into its work directory. That tree is an internal build step, not a library the caller places. It uses a fixed `lgprogram` import prefix, and `-work <dir>` keeps the generated module (`lg compile -work gen app.lg`, [7], [6]). The script differs in that the caller chooses `<out-dir>` and `<import-prefix>`, so its output is a library ([7], [6]).
+
+## What `lg compile` lowers
+
+The sections below describe `lg compile` on `main` at 1b7a2ccd. No release carries these changes yet.
+
+**Named files only, by default.** `lg compile` lowers the files on its command line. A namespace those files require, but that is not named, runs from bytecode (`docs/guide/usage.md`, "Native binaries"). `-named-only` asks for this default explicitly. The default is the constant `whole-program-default` in `pkg/rt/core/lg/commands/compile.lg`, which is `false`.
+
+**`-whole-program`** (#1130) also lowers the program namespaces the named files require. `-whole-program` and `-named-only` are exclusive. `program-files` in `pkg/rt/core/lg/compiler.lg` starts from the named files and follows each `require` transitively:
+
+- Each file, named or required, is placed on the most specific search-path entry that contains it (`home-root`).
+- The program's roots are the named files' entries, or a named file's own directory when it is on no entry, plus the `:paths` of the project's `deps.edn` (`program-roots`, the host's `:project-roots` step).
+- A required namespace is lowered when its own entry is one of those roots. When it is on no entry, it is lowered when it sits under a root (`in-program?`).
+- A required namespace on another search-path entry, such as `vendor/` or an lgx dependency, stays on the VM, even when a broader entry such as `.` also contains it.
+- An embedded namespace (core, `lg.*`) has no source file, so it is never added.
+- Paths are compared as absolute paths with symlinks resolved (the host's `:abs-path` and `:source-path` steps in `pkg/cli/compile.go`).
+
+The entry is taken only from the named files, so a required namespace with its own `-main` cannot replace it (`compile-program`'s `entry-files` argument). When the build adds a namespace or leaves one on the VM, it prints one line; otherwise it prints nothing new (`program-summary`). The guide's example of that line:
+
+```
+lg compile: also lowering 1 required program namespace: app.util; left on the VM, outside the program's source roots: some.lib
+```
+
+The guide names two consequences of lowering more of the program. A namespace whose lowered Go does not compile fails the build, where it would have run from bytecode. Lowered functions call each other directly, so `with-redefs` on a function in a lowered namespace is not seen by its lowered callers.
+
+`scripts/lg-compile` is not affected. It calls `compile-program` on the files it is given, and `expand-program-files` is called only from `lg compile`'s build steps (`build-in` and `build-web-in`). A host map without the `:source-path`, `:source-roots` and `:abs-path` steps also builds from the named files.
+
+### lg compile -w
+
+`lg compile -w <dir>` (long form `--wasm <dir>`, #1134) writes the web app `lg -w` writes, with the program lowered to Go and linked into its WASM. The code that lowers runs as Go in the browser instead of on the VM inside WASM ([7], "Lowered programs in the browser"). Plain `lg -w` keeps the whole program on the VM.
+
+- **What lowers.** The same files a native `lg compile` would lower: the named files, with `-whole-program` the program namespaces they require, and with `-lowered-core` let-go's core as well.
+- **Flags.** `-work`, `-module` and `-import` choose the build directory as they do for a native build. `-w-shell`, `-w-wasm`, `-w-host-eval` and `-w-audio` pass through to `lg -w`, and they are refused without `-w`. `-o` cannot be combined with `-w`, because `-w` names the output directory (`check-opts` in `pkg/rt/core/lg/commands/compile.lg`).
+- **Entry.** One named file must define `-main` or `main`, and that file must start with an `ns` form. Without one the build fails with `lg compile: -w needs an ns form in <file>; the page calls the entry through its namespace` (`build-web-in`).
+- **Steps.** `build-web-in` lowers in-process with no native frame, because the page's `main` is the one `lg -w` writes. It writes `lowered_imports.go`, a `package main` file that blank-imports each lowered package so the package's `init()` registers its Go overrides. It then calls the host's `:wasm-build` step. That step (`wasmBuildSubprocess` in `pkg/cli/compile.go`) runs the same binary as `lg -w <dir> -entry-frame-entry <ns>/<name> <web flags> <entry file>` in a child process, with the build directory named in the `LG_WASM_PREPARED_DIR` environment variable. The child process exists for the same reason `program.lgb` comes from one: lowering loads the compiler's namespaces, and an in-process compile would bundle them.
+- **The child's checks.** `preparedWasmBuild` in `pkg/cli/wasm.go` refuses `LG_WASM_PREPARED_DIR` without `-entry-frame-entry`, with `-w-module`, or with `LG_WASM_BUILD_TAGS=gogen_ir`. It also checks that the directory holds the `go.mod` `lg compile` scaffolded, or the generated-directory marker when the build is in a caller's module.
+
+[WASM Compilation](wasm-compilation.md) describes the entry frame the page then runs.
+
+### A no-ns entry file
+
+A file with no `ns` form is lowered under the synthetic name `ys-<stem>` (`parse-spec`). Before #1159 the driver also stamped that name on the entry as the namespace the entry runs in. The file's code runs in `user`, and the entry-frame compile omits the top-level entry call only in the entry's namespace, so the bytecode kept its top-level `(-main)`. The binary ran `-main` during load and again from the frame (commit 76b19b4b). On `main` the entry carries the namespace it runs in: the file's `ns`, else the namespace of a top-level `(in-ns 'x)`, else `user`. `lg compile -w` does not accept such a file as the entry file, as described above.
 
 ## How It Works
 
