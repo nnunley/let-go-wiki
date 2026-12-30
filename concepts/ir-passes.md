@@ -5,9 +5,9 @@ title: "IR Optimization Passes"
 description: "Lisp-implemented optimization passes that transform the semantic IR to improve runtime performance."
 tags: [compiler, bytecode, vm]
 resource: "https://github.com/nooga/let-go/blob/main/pkg/rt/core/ir/passes/pipeline.lg"
-sources: ["repo: nooga/let-go pkg/rt/core/ir pkg/rt/core/ir/passes @ b82588292b, 2026-10-20", "repo: nooga/let-go docs/contribution-policy.md @ b82588292b, 2026-10-20", "design: docs/superpowers/specs/2026-05-22-sem-ir-passes-design.md (local, 2026-07-02)", "repo: nooga/let-go pkg/rt/core/ir/passes/{legalize,infer_arg_types,constfold,cse,licm,purity}.lg, pkg/rt/core/ir/passes/pipeline.lg (decl-registries, call-with-decl-registries), pkg/rt/core/ir/lower.lg @ 1b7a2ccd, 2026-12-14; only the passages marked 1b7a2ccd were re-read", "pr: nooga/let-go#1149 (may-trap ops stay in place, CSE and constfold fixes, legalize-for-stack!, 8e4105d0), #1150 (thread-far-uses!, b15c2c7e), #1138 (:int from bit ops, 9dc89bac), #1157 (deftype receivers, f76aa85b), #1076 (no (* x 0) fold, b7c78ad4), 2026-12-14"]
+sources: ["repo: nooga/let-go pkg/rt/core/ir/passes/pipeline.lg (default-pass-list, branchfold-retyped), passes/branchfold.lg (known-truth, arg-derived?) @ e69be8ff, 2026-12-28; pr: #1087 (branch folding, 0e1714ce)", "repo: nooga/let-go pkg/rt/core/ir pkg/rt/core/ir/passes @ b82588292b, 2026-10-20", "repo: nooga/let-go docs/contribution-policy.md @ b82588292b, 2026-10-20", "design: docs/superpowers/specs/2026-05-22-sem-ir-passes-design.md (local, 2026-07-02)", "repo: nooga/let-go pkg/rt/core/ir/passes/{legalize,infer_arg_types,constfold,cse,licm,purity}.lg, pkg/rt/core/ir/passes/pipeline.lg (decl-registries, call-with-decl-registries), pkg/rt/core/ir/lower.lg @ 1b7a2ccd, 2026-12-14; only the passages marked 1b7a2ccd were re-read", "pr: nooga/let-go#1149 (may-trap ops stay in place, CSE and constfold fixes, legalize-for-stack!, 8e4105d0), #1150 (thread-far-uses!, b15c2c7e), #1138 (:int from bit ops, 9dc89bac), #1157 (deftype receivers, f76aa85b), #1076 (no (* x 0) fold, b7c78ad4), 2026-12-14"]
 created: "2026-07-02"
-updated: "2026-12-14"
+updated: "2026-12-28"
 status: stable
 ---
 
@@ -23,40 +23,48 @@ The passes remove redundant work from the IR before lowering. `(+ 1 2)` folds to
 
 ## The pipeline
 
-`optimize-fn` (`pkg/rt/core/ir/passes/pipeline.lg`, lines 140-152) runs in this order:
+`optimize-fn` (`pkg/rt/core/ir/passes/pipeline.lg`, lines 219-231 at e69be8ff) runs in this order:
 
 1. `legalize-fn!`, then `validate-fn!` with label `"build"`. `legalize-fn!` threads cross-block direct references through fresh block arguments. It touches only the references the validator would reject (`passes/legalize.lg`).
 2. If `ir.passes.inline/*enable-inline*` is true and `ir.passes.inline/*inline-registry*` is non-empty, it runs `inline-with`, then validates `"inline"`. Both vars default to `false` and `{}` (`passes/inline.lg`, lines 20 and 25).
-3. The default pass list (`default-pass-list`, lines 83-92), run by `run-pass-list` (lines 101-116). After each entry that has a label, `validate-fn!` runs with that label.
+3. The default pass list (`default-pass-list`, lines 153-165), run by `run-pass-list` (lines 174-189). After each entry that has a label, `validate-fn!` runs with that label.
 
 The default pass list, in order:
 
+- `branchfold-constants` (label `branchfold-0`)
 - typeinfra epoch: `infer-arg-types`, then `typeinfer`
 - `constfold` (label `constfold-1`)
+- `branchfold-retyped` (label `branchfold-1`)
 - `cse`
 - `fusion`
 - `constfold` (label `constfold-2`)
 - `licm`
 - `constfold` (label `constfold-3`)
+- `branchfold-retyped` (label `branchfold-2`)
 - `dce`
 - typeinfra epoch, with no validate step
 
-A typeinfra epoch is skipped when no pass has replaced the Function's `:insts` or `:blocks` vector since the previous epoch. The check is an identity comparison (lines 95-116). In the default list this skips the trailing epoch whenever the middle passes changed nothing.
+The three branch-folding entries came with #1087 (commit 0e1714ce, `passes/branchfold.lg`). A `:branch-if` whose test is a constant, or whose inferred type is always truthy or always falsey, becomes a `:branch` to the arm that runs. An inferred type counts only when it does not rest on an argument's: a `:load-arg`, a block param that some edge feeds such a value, a call that copies such an operand's type, or a self-call. `infer-arg-types` types a parameter `:int` because it is used in arithmetic, and a caller can still pass `nil` (`known-truth` and `arg-derived?` in `branchfold.lg`). Blocks that are then unreachable are emptied, and a block whose only predecessor reaches it by an unconditional `:branch` is spliced onto that predecessor. `branchfold-constants` folds constant tests only, so it can run before any types exist; `cond`'s `:else` arm, which compiles to `(if :else x nil)`, is the case the file's header gives. `branchfold-retyped` resets the types and runs a typeinfra epoch when it folded something, because a join that lost an edge keeps its wider type until inference starts again (source comments in `branchfold.lg` and `pipeline.lg`).
+
+A typeinfra epoch is skipped when no pass has replaced the Function's `:insts` or `:blocks` vector since the previous epoch. The check is an identity comparison (lines 167-189). In the default list this skips the trailing epoch whenever the middle passes changed nothing.
 
 ```mermaid
 flowchart TD
     A["ir.build/build-fn"] --> B["legalize-fn! and validate build"]
     B --> C{"inline enabled and registry non-empty"}
     C -- yes --> D["inline-with and validate inline"]
-    C -- no --> E
-    D --> E["infer-arg-types and typeinfer"]
+    C -- no --> E0
+    D --> E0
+    E0["branchfold-0, constant tests"] --> E["infer-arg-types and typeinfer"]
     E --> F["constfold-1"]
-    F --> G["cse"]
+    F --> F2["branchfold-1"]
+    F2 --> G["cse"]
     G --> H["fusion"]
     H --> I["constfold-2"]
     I --> J["licm"]
     J --> K["constfold-3"]
-    K --> L["dce"]
+    K --> K2["branchfold-2"]
+    K2 --> L["dce"]
     L --> M["typeinfer epoch, skipped if nothing changed"]
 ```
 

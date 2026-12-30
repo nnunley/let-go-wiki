@@ -608,3 +608,16 @@ a native *T param with guarded callers (#1157); legalize has one threading
 driver (#1150); constfold identities need proven numbers and the (* x 0) fold
 is gone (#1076); DCE and LICM leave an op that may raise in place and CSE
 removes the duplicate it merges (#1149).
+
+## [2026-12-28] update | pages checked against let-go main at e69be8ff
+ir-passes: the default pass list has three branch-folding entries (#1087),
+which do not trust an inferred type that rests on an argument's, and the
+pipeline's line references are re-pinned. type-inference: a declared return
+type on a self-call is a guess the body confirms; *infer-self-returns* is off
+by default. go-backend, lg-compile, compile-paths: a single-arity direct-callable
+function with typed params gets a guarded override on its var when every param
+can be guarded (no integer params) and its result can be returned as a
+vm.Value; multi-arity ones stay on bytecode through the var (#1184).
+io-host-decoupling: the audio seam is on main (#1089, #1107, #1115, #1127),
+with an oto backend natively and an AudioWorklet backend under lg -w -w-audio.
+structurize: #574 re-checked, open.

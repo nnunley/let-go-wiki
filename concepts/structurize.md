@@ -11,8 +11,9 @@ sources:
   - "repo: nooga/let-go pkg/rt/core/ir/structurize.lg (loop-exit-of, *max-exit-copy-insts*), pkg/rt/core/ir/lower.lg (lower-try!), Makefile (ir-stress-gate), scripts/ir-stress.lg, docs/perf/ir-stress-baseline.edn @ 1b7a2ccd, 2026-12-14"
   - "pr: nooga/let-go#1152 (loops whose exit arms rejoin, 01b20cfc), #1149 (:try lowers on the bytecode path, 8e4105d0), 2026-12-14"
   - "issue: nooga/let-go#574 (EPIC-017, the structural level as root cause; open), #674 (param-carrying keyword-cond chains; open); pr: #675 (keyword-cond to switch, merged 2026-09-06 as b7e04d6), #579 (re-emits ordinary var loads on the bytecode path, merged 2026-07-22; its body attributes the residual DUP_NTH shuffle to the bytecode backend not receiving structural lowering), 2026-09-05"
+  - "issue: nooga/let-go#574 state checked 2026-12-28 (open)"
 created: "2026-09-05"
-updated: "2026-12-14"
+updated: "2026-12-28"
 status: stable
 ---
 
@@ -65,7 +66,7 @@ The commit message gives the size of the gap this closed: the census had scored 
 
 #574 (open, EPIC-017) names the missing structural level as the root cause of the cross-block splice rejection and of `:try` being unlowerable on the bytecode path, and lists "bytecode-adopts-structurize" under candidate stories not yet scheduled. #579 (merged 2026-07-22) made the bytecode backend re-emit ordinary `:load-var` instructions per use instead of copying them. Its body attributes the residual `DUP_NTH` shuffle, which comes from emission order around call arguments, to the bytecode backend not receiving structural lowering. Without the control tree the stack backend cannot know consumer order or that a value is dead after a use in a sibling arm, so it copies defensively.
 
-On `main` at 1b7a2ccd the bytecode backend still does not consume the tree, but two of the symptoms above have changed without it. #1149 lowers `:try` on the bytecode path as a `TRY_PUSH` region that invokes the try's closures, and threads cross-block values through block args with `legalize-for-stack!`. #1153 emits a single-use value at its use, as an operand tree. [Bytecode lowering](bytecode-lowering.md) covers both. #574's own state was not re-checked for this update.
+On `main` at 1b7a2ccd the bytecode backend still does not consume the tree, but two of the symptoms above have changed without it. #1149 lowers `:try` on the bytecode path as a `TRY_PUSH` region that invokes the try's closures, and threads cross-block values through block args with `legalize-for-stack!`. #1153 emits a single-use value at its use, as an operand tree. [Bytecode lowering](bytecode-lowering.md) covers both. #574 was open on 2026-12-28.
 
 ## Keyword-dispatch folding (`:switch`)
 

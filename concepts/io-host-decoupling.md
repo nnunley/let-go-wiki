@@ -8,8 +8,9 @@ resource: "https://github.com/nooga/let-go/blob/main/docs/design/runtime-io-host
 sources:
   - "design: runtime-io-host-decoupling.md, 2026-06-18"
   - "repo: nooga/let-go docs/design/runtime-io-host-decoupling.md, pkg/rt (iort.go, keysource.go, keysource_queued.go, keysource_js_wasm.go, hostwriter_js_wasm.go, hostemitter_js_wasm.go, term.go, term_plan9.go, lang.go, wasm/rendermain.go, wasm/lg-host-core.js), pkg/api/api.go, pkg/cli/cli.go, pkg/vm, docs/design/glplat-backend-contract.md @ b82588292b, 2026-10-20"
+  - "repo: nooga/let-go pkg/rt/audio.go, pkg/rt/audio_stream.go, pkg/audio (incl. web.go), pkg/cli/cli.go (-w-audio) @ e69be8ff, 2026-12-28; pr: #1089 (audio seam, 18ce3194), #1107 (48de160a), #1115 (770fb9a6), #1127 (62d9f6cd)"
 created: "2026-07-02"
-updated: "2026-10-20"
+updated: "2026-12-28"
 status: stable
 ---
 
@@ -80,7 +81,7 @@ Decoupling I/O enables:
 - **Composability**: A rendering layer can wrap the writer seam without changing the runtime (design doc §5.6, proposal).
 - **Client ownership**: `lg -w -w-shell none` (#245) lets a client supply its own shell and bind `window.LetGoHost`, the motivating case being xsofy (nooga/xsofy#22, quoted in the design doc §1).
 
-The pattern generalizes: peer capabilities (graphics, audio, controller input) follow the same shape of guest-named, host-supplied capability. This is not shipped. Peer capabilities are scoped in nooga/let-go#255, which is open. Graphics has experimental code in tree: `pkg/glplat` landed in #744, merged 2026-09-19. Its host-capability seam (binding the backend at a dynamic var and retiring the package-level registry) is still open per `docs/design/glplat-backend-contract.md`. See [glplat graphics](glplat-graphics.md).
+The pattern generalizes: peer capabilities (graphics, audio, controller input) follow the same shape of guest-named, host-supplied capability. Peer capabilities are scoped in nooga/let-go#255, which is open. Audio is on `main` at e69be8ff and in no release as of v1.13.0. The `audio` namespace's natives call an `rt.Audio` bound at the `*audio*` root, a silent no-op until a backend binds it (#1089, `pkg/rt/audio.go`). `pkg/audio` is a mixer with two backends. A native build uses an oto device, built with `-tags audio_oto`. A browser bundle built with `lg -w -w-audio` links `pkg/audio/web.go` instead, which binds the same `*audio*` seam to an AudioWorklet on the page: sound starts on the page's first click, tap or key, and without `-w-audio` the `audio` calls in a bundle are silent no-ops (`-w-audio` in `pkg/cli/cli.go`, header comment in `pkg/audio/web.go`). An embedder can supply its own backend with `api.WithAudio`. Later PRs let the host set the device's latency budget (#1107), added `audio/pause` and `audio/resume` (#1115), and let lg code stream PCM with `audio/stream` and `audio/feed!` (#1127). A sound is named by a handle and no playback state flows back to the guest (source comment in `pkg/rt/audio.go`). Graphics has experimental code in tree: `pkg/glplat` landed in #744, merged 2026-09-19. Its host-capability seam (binding the backend at a dynamic var and retiring the package-level registry) is still open per `docs/design/glplat-backend-contract.md`. See [glplat graphics](glplat-graphics.md).
 
 ## Open Items
 
@@ -91,7 +92,7 @@ These are open at `b82588292b`, from the design doc §7 and the code:
 - **Generic stdin.** `*in*` as an `io.Reader` for byte streaming is a separate seam that is not implemented.
 - **VM diagnostics bypass `*err*`.** Some `pkg/vm` diagnostics write to `os.Stderr` directly (`pkg/vm/errors.go`, `pkg/vm/namespace.go`), because `pkg/vm` cannot import `pkg/rt`. In WASM these land on the browser console and not in the `*err*` stream (design doc §7).
 - **Bundle install path.** The WASM bundle installs roots directly, so `WithStdout` does not reach bundle output. Reconciling the two is a later cleanup (design doc §5.1).
-- **Peer capabilities.** Audio, graphics, and controller input are open in nooga/let-go#255.
+- **Peer capabilities.** Audio is on `main` behind the `*audio*` seam (see above). Graphics and controller input are open in nooga/let-go#255.
 
 # Citations
 
